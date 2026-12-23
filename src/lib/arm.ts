@@ -1,0 +1,141 @@
+import type { TokenCredential } from "@azure/identity";
+import { SubscriptionClient } from "@azure/arm-subscriptions";
+import { ResourceManagementClient, type ResourceGroup } from "@azure/arm-resources";
+import { CognitiveServicesManagementClient, type Account } from "@azure/arm-cognitiveservices";
+
+export interface SubscriptionInfo {
+  id: string;
+  subscriptionId: string;
+  displayName: string;
+}
+
+/**
+ * Lists subscriptions visible in the signed-in user's home tenant. Covers
+ * the common case (personal/trial accounts live in a single tenant);
+ * cross-tenant enumeration is intentionally out of scope for this wizard.
+ */
+export async function listSubscriptions(credential: TokenCredential): Promise<SubscriptionInfo[]> {
+  const client = new SubscriptionClient(credential);
+  const results: SubscriptionInfo[] = [];
+  for await (const sub of client.subscriptions.list()) {
+    if (sub.subscriptionId && sub.displayName) {
+      results.push({
+        id: sub.id ?? sub.subscriptionId,
+        subscriptionId: sub.subscriptionId,
+        displayName: sub.displayName,
+      });
+    }
+  }
+  return results;
+}
+
+export async function listResourceGroups(
+  credential: TokenCredential,
+  subscriptionId: string,
+): Promise<ResourceGroup[]> {
+  const client = new ResourceManagementClient(credential, subscriptionId);
+  const results: ResourceGroup[] = [];
+  for await (const rg of client.resourceGroups.list()) {
+    results.push(rg);
+  }
+  return results;
+}
+
+export async function createResourceGroup(
+  credential: TokenCredential,
+  subscriptionId: string,
+  name: string,
+  location: string,
+): Promise<ResourceGroup> {
+  const client = new ResourceManagementClient(credential, subscriptionId);
+  return client.resourceGroups.createOrUpdate(name, { location });
+}
+
+export async function listSpeechAccounts(
+  credential: TokenCredential,
+  subscriptionId: string,
+): Promise<Account[]> {
+  const client = new CognitiveServicesManagementClient(credential, subscriptionId);
+  const results: Account[] = [];
+  for await (const account of client.accounts.list()) {
+    if (account.kind === "SpeechServices") {
+      results.push(account);
+    }
+  }
+  return results;
+}
+
+export interface CreateSpeechAccountOptions {
+  subscriptionId: string;
+  resourceGroupName: string;
+  accountName: string;
+  location: string;
+  skuName: "F0" | "S0";
+}
+
+export async function createSpeechAccount(
+  credential: TokenCredential,
+  options: CreateSpeechAccountOptions,
+): Promise<Account> {
+  const client = new CognitiveServicesManagementClient(credential, options.subscriptionId);
+  const params: Account = {
+    kind: "SpeechServices",
+    sku: { name: options.skuName },
+    location: options.location,
+    properties: {},
+    identity: { type: "None" },
+  };
+  return client.accounts.beginCreateAndWait(options.resourceGroupName, options.accountName, params);
+}
+
+export interface SpeechAccountCredentials {
+  key1: string;
+  key2: string;
+  endpoint: string;
+  region: string;
+  resourceName: string;
+  resourceGroupName: string;
+  subscriptionId: string;
+}
+
+export async function getSpeechAccountCredentials(
+  credential: TokenCredential,
+  subscriptionId: string,
+  resourceGroupName: string,
+  account: Account,
+): Promise<SpeechAccountCredentials> {
+  const client = new CognitiveServicesManagementClient(credential, subscriptionId);
+  const accountName = requireName(account);
+  const keys = await client.accounts.listKeys(resourceGroupName, accountName);
+  if (!keys.key1 || !keys.key2) {
+    throw new Error(`Azure did not return keys for Speech resource "${accountName}".`);
+  }
+  if (!account.properties?.endpoint || !account.location) {
+    throw new Error(`Azure did not return an endpoint/region for Speech resource "${accountName}".`);
+  }
+  return {
+    key1: keys.key1,
+    key2: keys.key2,
+    endpoint: account.properties.endpoint,
+    region: account.location,
+    resourceName: accountName,
+    resourceGroupName,
+    subscriptionId,
+  };
+}
+
+function requireName(account: Account): string {
+  if (!account.name) {
+    throw new Error("Speech resource is missing a name.");
+  }
+  return account.name;
+}
+
+/** Resource group name is embedded in the account's ARM resource ID. */
+export function resourceGroupFromAccountId(account: Account): string {
+  const match = account.id?.match(/\/resourceGroups\/([^/]+)\//i);
+  if (!match) {
+    throw new Error(`Could not determine resource group for resource "${account.name ?? "unknown"}".`);
+  }
+  return match[1]!;
+}
