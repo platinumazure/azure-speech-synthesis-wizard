@@ -106,10 +106,14 @@ export async function signIn(): Promise<TokenCredential> {
     tenantId,
   });
 
+  // enableCae declares the "cp1" client capability up front, so Azure AD can
+  // fold any Continuous Access Evaluation step-up requirement into this one
+  // token request instead of issuing a token and then challenging for cp1 in
+  // a second interactive round (the extra browser popup seen without this).
   const spinner = p.spinner();
   spinner.start("Opening your browser to sign in to Azure");
   try {
-    await interactive.getToken(ARM_SCOPE);
+    await interactive.getToken(ARM_SCOPE, { enableCae: true });
     spinner.stop("Signed in.");
     return interactive;
   } catch (err) {
@@ -124,7 +128,7 @@ export async function signIn(): Promise<TokenCredential> {
     },
   });
 
-  await deviceCode.getToken(ARM_SCOPE);
+  await deviceCode.getToken(ARM_SCOPE, { enableCae: true });
   p.log.success("Signed in.");
   return deviceCode;
 }
