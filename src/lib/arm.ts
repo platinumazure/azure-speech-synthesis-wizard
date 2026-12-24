@@ -46,6 +46,24 @@ export async function listResourceGroups(
   return results;
 }
 
+/**
+ * True if the account has ever had a subscription of any state (including
+ * disabled/canceled ones) -- i.e. it's already completed Azure's one-time
+ * identity/payment verification before. Used to tell a returning account
+ * that it needs to *add* a subscription from "Create a new subscription" instead of
+ * sending it through the free-signup flow meant for brand-new accounts
+ * (which may not even grant anything if its free credits are already used).
+ */
+export async function hasAnySubscriptionHistory(credential: TokenCredential): Promise<boolean> {
+  const client = new SubscriptionClient(credential);
+  for await (const sub of client.subscriptions.list()) {
+    if (sub.subscriptionId) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
