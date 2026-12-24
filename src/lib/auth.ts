@@ -1,7 +1,7 @@
 import type { TokenCredential } from "@azure/identity";
 import { DeviceCodeCredential, InteractiveBrowserCredential } from "@azure/identity";
 import * as p from "@clack/prompts";
-import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID } from "../config.js";
+import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID, MICROSOFT_SIGNUP_URL } from "../config.js";
 import { exitWizard, offerToOpen } from "./terminal.js";
 import { clearCache, loadAuthenticationRecord, registerFileCachePlugin, saveAuthenticationRecord } from "./tokenCache.js";
 
@@ -11,6 +11,61 @@ const TENANT_ID_URL =
   "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview";
 
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Walks someone through creating a personal Microsoft account, then on to the
+ * Azure sign-up they'll also need. Always exits: they run the wizard again
+ * once both are done.
+ */
+async function guideAccountCreation(): Promise<never> {
+  p.note(
+    "A Microsoft account is free. To create one:\n\n" +
+      "1. Open the link below.\n" +
+      "2. Enter an email address you already use (Gmail is fine), or choose the\n" +
+      "   option to get a new Outlook address.\n" +
+      "3. Follow the prompts. You may be asked for a password, your name, your\n" +
+      "   country and your birthdate.\n" +
+      "4. If Microsoft emails you a code, enter it to confirm the address.\n" +
+      "5. Come back to this window.",
+    "Create a Microsoft account",
+  );
+  const opened = await offerToOpen(MICROSOFT_SIGNUP_URL, "Open the account sign-up page in your browser now?");
+  if (p.isCancel(opened)) {
+    p.cancel("Setup cancelled.");
+    return exitWizard(1);
+  }
+
+  const created = await p.confirm({ message: "Have you created your account?", initialValue: true });
+  if (p.isCancel(created) || !created) {
+    p.cancel("When you've created your account, run this wizard again.");
+    return exitWizard(1);
+  }
+
+  return guideAzureSignUp();
+}
+
+/** Azure sign-up has to happen in the browser, so this always exits afterwards. */
+async function guideAzureSignUp(): Promise<never> {
+  p.note(
+    "You need to sign up for Azure (Microsoft's cloud service) in your browser,\n" +
+      "using your Microsoft account. It asks for a phone number and a credit or\n" +
+      "debit card to confirm who you are.\n\n" +
+      "Microsoft's free trial ends after 30 days. To keep your key working after\n" +
+      "that, upgrade to \"pay-as-you-go\" on the Azure website. The free speech\n" +
+      "tier this wizard uses stays free.",
+    "Sign up for Azure",
+  );
+  const opened = await offerToOpen(AZURE_SIGNUP_URL, "Open the Azure sign-up page in your browser now?");
+  if (p.isCancel(opened)) {
+    p.cancel("Setup cancelled.");
+  } else {
+    p.cancel(
+      "When you've finished signing up, run this wizard again and choose\n" +
+        "\"Personal Microsoft account\".",
+    );
+  }
+  return exitWizard(1);
+}
 
 /**
  * Azure Resource Manager can't resolve an arbitrary personal (Microsoft)
@@ -31,7 +86,7 @@ const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 async function resolveTenantId(): Promise<string> {
   const accountType = await p.select({
-    message: "What kind of Microsoft account are you signing in with?",
+    message: "Which kind of Microsoft account do you have?",
     options: [
       { value: "org", label: "Work or school account", hint: "one your job or school gave you" },
       {
@@ -39,6 +94,7 @@ async function resolveTenantId(): Promise<string> {
         label: "Personal Microsoft account",
         hint: "one you created yourself, such as Outlook, Hotmail or Gmail",
       },
+      { value: "none", label: "I don't have a Microsoft account yet", hint: "we'll help you create one" },
     ],
   });
   if (p.isCancel(accountType)) {
@@ -48,6 +104,10 @@ async function resolveTenantId(): Promise<string> {
 
   if (accountType === "org") {
     return "organizations";
+  }
+
+  if (accountType === "none") {
+    return guideAccountCreation();
   }
 
   const hasSubscription = await p.confirm({
@@ -60,21 +120,7 @@ async function resolveTenantId(): Promise<string> {
   }
 
   if (!hasSubscription) {
-    p.note(
-      "You need to sign up for Azure in your browser first. It asks for a phone\n" +
-        "number and a credit or debit card to confirm who you are.\n\n" +
-        "Microsoft's free trial ends after 30 days. To keep your key working after\n" +
-        "that, upgrade to \"pay-as-you-go\" on the Azure website. The free speech\n" +
-        "tier this wizard uses stays free.",
-      "Sign up for Azure first",
-    );
-    const opened = await offerToOpen(AZURE_SIGNUP_URL, "Open the sign-up page in your browser now?");
-    if (p.isCancel(opened)) {
-      p.cancel("Setup cancelled.");
-    } else {
-      p.cancel("When you've finished signing up, run this wizard again.");
-    }
-    return exitWizard(1);
+    return guideAzureSignUp();
   }
 
   p.note(
