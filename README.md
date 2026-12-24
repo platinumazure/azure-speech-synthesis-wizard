@@ -24,8 +24,12 @@ The wizard will:
    `azure-speech-credentials.json` (keep this file private; it contains
    secrets).
 
-Each run re-authenticates — credentials are only held in memory for the
-duration of the run, not cached to disk.
+The first run signs you in through the browser (or device code as a
+fallback). Later runs reuse a cached sign-in from
+`~/.azure-speech-wizard/` instead of re-authenticating — delete that
+folder to force a fresh sign-in (e.g. to switch accounts). That folder
+contains a token cache; treat it like a password file (it isn't
+encrypted — see "Token caching" below).
 
 ## Building from source
 
@@ -70,6 +74,18 @@ Users will see an "unverified publisher" notice on first consent — this is
 cosmetic, since the app won't go through Microsoft's publisher verification
 program.
 
+## Token caching
+
+The official persistent-cache plugin (`@azure/identity-cache-persistence`)
+depends on `keytar`'s native binary, which would need to match the exact
+OS/arch of each packaged executable — fragile across the four pkg targets
+this project builds. Instead, `src/lib/tokenCache.ts` registers a small
+pure-JS cache plugin (via `useIdentityPlugin`) that writes the MSAL token
+cache to `~/.azure-speech-wizard/msal-token-cache.json` in plaintext. This
+file contains a refresh token — anyone with it can sign in as you — so it's
+written with owner-only file permissions, but isn't OS-keychain-encrypted.
+Delete the `~/.azure-speech-wizard/` folder to revoke the cached sign-in.
+
 ## Project structure
 
 ```
@@ -78,6 +94,7 @@ src/
   steps/                  wizard steps (sign-in, subscription, speech resource, output)
   lib/
     auth.ts                credential creation (interactive -> device-code fallback)
+    tokenCache.ts           pure-JS persistent token cache (no native deps)
     arm.ts                 thin wrappers around the ARM SDK clients
     regions.ts              curated F0-eligible region list
   config.ts                 baked-in Entra app Client ID

@@ -3,6 +3,9 @@ import { DeviceCodeCredential, InteractiveBrowserCredential } from "@azure/ident
 import * as p from "@clack/prompts";
 import open from "open";
 import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID } from "../config.js";
+import { loadAuthenticationRecord, registerFileCachePlugin, saveAuthenticationRecord } from "./tokenCache.js";
+
+const CACHE_OPTIONS = { enabled: true, unsafeAllowUnencryptedStorage: true } as const;
 
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -91,19 +94,34 @@ async function resolveTenantId(): Promise<string> {
 /**
  * Acquires an ARM-scoped credential, preferring an automatic browser popup
  * and falling back to device-code when the loopback flow can't complete
- * (headless/remote sessions, browser launch failures, etc). Tokens are only
- * cached in-memory for this run -- this is a setup wizard people run rarely,
- * so re-authenticating on each run is an acceptable trade for not shipping
- * a native-dependency (keytar) OS-keychain cache, which is fragile to
- * package into a standalone cross-platform executable.
+ * (headless/remote sessions, browser launch failures, etc).
+ *
+ * The MSAL token cache (including the refresh token) is persisted to a
+ * plaintext file under the user's home directory via a custom cache plugin
+ * (see tokenCache.ts) -- this is what lets a *second* run reuse the first
+ * run's sign-in silently, with no browser interaction and no re-bridging of
+ * a personal account into its tenant. A small, non-secret "authentication
+ * record" (which account/tenant to look up in that cache) is persisted
+ * alongside it, so later runs don't even need to ask account-type questions
+ * again.
  */
 export async function signIn(): Promise<TokenCredential> {
-  const tenantId = await resolveTenantId();
+  registerFileCachePlugin();
+
+  // authenticate() tries the persisted cache silently first when given a
+  // matching authenticationRecord, and only falls back to an interactive
+  // popup if the cached refresh token is missing/expired/revoked -- so a
+  // cached record both skips re-asking the account-type questions below
+  // *and* skips the browser round trip entirely on a successful cache hit.
+  const cachedRecord = await loadAuthenticationRecord();
+  const tenantId = cachedRecord?.tenantId ?? (await resolveTenantId());
 
   const interactive = new InteractiveBrowserCredential({
     clientId: ENTRA_CLIENT_ID,
     redirectUri: "http://localhost",
     tenantId,
+    tokenCachePersistenceOptions: CACHE_OPTIONS,
+    authenticationRecord: cachedRecord,
   });
 
   // enableCae declares the "cp1" client capability up front, so Azure AD can
@@ -111,24 +129,34 @@ export async function signIn(): Promise<TokenCredential> {
   // token request instead of issuing a token and then challenging for cp1 in
   // a second interactive round (the extra browser popup seen without this).
   const spinner = p.spinner();
-  spinner.start("Opening your browser to sign in to Azure");
+  spinner.start(cachedRecord ? `Signing in as ${cachedRecord.username}` : "Opening your browser to sign in to Azure");
   try {
+    const record = await interactive.authenticate(ARM_SCOPE, { enableCae: true });
     await interactive.getToken(ARM_SCOPE, { enableCae: true });
     spinner.stop("Signed in.");
+    if (record) {
+      await saveAuthenticationRecord(record);
+    }
     return interactive;
-  } catch (err) {
+  } catch {
     spinner.stop("Couldn't complete browser sign-in, falling back to device code.");
   }
 
   const deviceCode = new DeviceCodeCredential({
     clientId: ENTRA_CLIENT_ID,
     tenantId,
+    tokenCachePersistenceOptions: CACHE_OPTIONS,
+    authenticationRecord: cachedRecord,
     userPromptCallback: (info) => {
       p.log.info(`To sign in, open ${info.verificationUri} and enter the code: ${info.userCode}`);
     },
   });
 
+  const record = await deviceCode.authenticate(ARM_SCOPE, { enableCae: true });
   await deviceCode.getToken(ARM_SCOPE, { enableCae: true });
   p.log.success("Signed in.");
+  if (record) {
+    await saveAuthenticationRecord(record);
+  }
   return deviceCode;
 }
