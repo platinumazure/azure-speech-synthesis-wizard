@@ -11,6 +11,7 @@ import {
   type SubscriptionInfo,
 } from "../lib/arm.js";
 import { F0_SPEECH_REGIONS } from "../lib/regions.js";
+import { exitWizard } from "../lib/terminal.js";
 
 export interface SelectedSpeechResource {
   account: Account;
@@ -19,28 +20,35 @@ export interface SelectedSpeechResource {
 
 const CREATE_NEW = "__create_new__";
 
+export function tierLabel(sku: string | undefined): string {
+  if (sku === "F0") return "free tier";
+  if (sku === "S0") return "paid tier";
+  return sku ?? "unknown tier";
+}
+
 export async function stepSpeechResource(
   credential: TokenCredential,
   subscription: SubscriptionInfo,
 ): Promise<SelectedSpeechResource> {
-  p.log.step("Step 3: Choose or create a Speech resource");
+  p.log.step("Step 3 of 4: Set up your speech service");
+  p.log.message("Azure calls this a \"Speech resource\". It's what your Key belongs to.");
 
   const existing = await listSpeechAccounts(credential, subscription.subscriptionId);
 
   if (existing.length > 0) {
     const choice = await p.select({
-      message: "Found existing Speech resource(s) in this subscription. Use one, or create a new one?",
+      message: "You already have a speech service. Use it, or create a new one?",
       options: [
         ...existing.map((a) => ({
           value: a.id ?? a.name ?? "",
-          label: `${a.name} (${a.sku?.name ?? "unknown sku"}, ${a.location})`,
+          label: `${a.name} (${tierLabel(a.sku?.name)}, ${a.location})`,
         })),
-        { value: CREATE_NEW, label: "Create a new Speech resource" },
+        { value: CREATE_NEW, label: "Create a new speech service" },
       ],
     });
     if (p.isCancel(choice)) {
       p.cancel("Setup cancelled.");
-      process.exit(1);
+      return exitWizard(1);
     }
     if (choice !== CREATE_NEW) {
       const account = existing.find((a) => (a.id ?? a.name) === choice)!;
@@ -56,12 +64,12 @@ async function createNewSpeechResource(
   subscription: SubscriptionInfo,
 ): Promise<SelectedSpeechResource> {
   const regionChoice = await p.select({
-    message: "Which Azure region should host your Speech resource?",
+    message: "Which region (server location) is closest to you?",
     options: F0_SPEECH_REGIONS.map((r) => ({ value: r.id, label: r.label, hint: r.id })),
   });
   if (p.isCancel(regionChoice)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
   let region = regionChoice;
 
@@ -70,24 +78,24 @@ async function createNewSpeechResource(
   let skuName: "F0" | "S0" = "F0";
   const defaultAccountName = `speech-services-f0-${region}`;
   const accountNameInput = await p.text({
-    message: "Name for the Speech resource",
+    message: "Name your speech service (press Enter to keep the suggested name)",
     defaultValue: defaultAccountName,
     placeholder: defaultAccountName,
   });
   if (p.isCancel(accountNameInput)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
   const accountName = accountNameInput || defaultAccountName;
 
   const providerSpinner = p.spinner();
-  providerSpinner.start("Checking Microsoft.CognitiveServices is registered on this subscription");
+  providerSpinner.start("Getting your account ready for speech (this can take a minute)");
   await ensureResourceProviderRegistered(credential, subscription.subscriptionId, "Microsoft.CognitiveServices");
-  providerSpinner.stop("Microsoft.CognitiveServices is registered.");
+  providerSpinner.stop("Your account is ready.");
 
   for (;;) {
     const spinner = p.spinner();
-    spinner.start(`Creating Speech resource "${accountName}" (${skuName}) in ${region}`);
+    spinner.start(`Creating "${accountName}" (${tierLabel(skuName)}) in ${region}`);
     try {
       const account = await createSpeechAccount(credential, {
         subscriptionId: subscription.subscriptionId,
@@ -104,27 +112,28 @@ async function createNewSpeechResource(
 
       if (skuName === "F0" && /free|f0/i.test(message)) {
         p.log.warn(
-          `Azure allows only one free (F0) Speech resource per subscription per region, and one\n` +
-            `already exists in "${region}". Azure says: ${message}`,
+          `Azure wouldn't create a free speech service in "${region}". This usually means you\n` +
+            "already have one there (only one is allowed per region).",
         );
+        p.log.message(`Details from Azure: ${message}`);
         const action = await p.select({
-          message: "How would you like to proceed?",
+          message: "What would you like to do?",
           options: [
-            { value: "region", label: "Pick a different region for the free tier" },
-            { value: "s0", label: `Use the paid S0 tier in ${region} instead (not free)` },
+            { value: "region", label: "Try the free tier in a different region" },
+            { value: "s0", label: `Use the paid tier in ${region} (you will be charged)` },
             { value: "abort", label: "Cancel setup" },
           ],
         });
         if (p.isCancel(action) || action === "abort") {
           p.cancel("Setup cancelled.");
-          process.exit(1);
+          return exitWizard(1);
         }
         if (action === "s0") {
           skuName = "S0";
           continue;
         }
         const newRegion = await p.select({
-          message: "Which Azure region should host your Speech resource?",
+          message: "Which region (server location) is closest to you?",
           options: F0_SPEECH_REGIONS.filter((r) => r.id !== region).map((r) => ({
             value: r.id,
             label: r.label,
@@ -133,14 +142,15 @@ async function createNewSpeechResource(
         });
         if (p.isCancel(newRegion)) {
           p.cancel("Setup cancelled.");
-          process.exit(1);
+          return exitWizard(1);
         }
         region = newRegion;
         continue;
       }
 
-      p.log.error(`Azure rejected the request: ${message}`);
-      process.exit(1);
+      p.log.error("Azure couldn't create your speech service. Try running the wizard again.");
+      p.log.message(`Details from Azure: ${message}`);
+      return exitWizard(1);
     }
   }
 }
@@ -154,34 +164,34 @@ async function chooseOrCreateResourceGroup(
   const defaultName = `speech-services-f0-${region}`;
 
   const choice = await p.select({
-    message: "Which resource group should this Speech resource live in?",
+    message: "Azure sorts services into folders called \"resource groups\". Which one should this go in?",
     options: [
       ...groups.map((g) => ({ value: g.name ?? "", label: `${g.name} (${g.location})` })),
-      { value: CREATE_NEW, label: `Create a new resource group (default: ${defaultName})` },
+      { value: CREATE_NEW, label: "Create a new one (choose this if unsure)" },
     ],
   });
   if (p.isCancel(choice)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
   if (choice !== CREATE_NEW) {
     return choice;
   }
 
   const nameInput = await p.text({
-    message: "Name for the new resource group",
+    message: "Name the folder (press Enter to keep the suggested name)",
     defaultValue: defaultName,
     placeholder: defaultName,
   });
   if (p.isCancel(nameInput)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
   const name = nameInput || defaultName;
 
   const spinner = p.spinner();
-  spinner.start(`Creating resource group "${name}"`);
+  spinner.start(`Creating folder "${name}"`);
   await createResourceGroup(credential, subscriptionId, name, region);
-  spinner.stop(`Created resource group "${name}".`);
+  spinner.stop(`Created folder "${name}".`);
   return name;
 }

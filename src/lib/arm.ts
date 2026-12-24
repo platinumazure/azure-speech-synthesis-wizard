@@ -96,7 +96,7 @@ export async function ensureResourceProviderRegistered(
     }
     await sleep(2_000);
   }
-  throw new Error(`Timed out waiting for resource provider "${namespace}" to register on this subscription.`);
+  throw new Error(`Azure is still getting your account ready (${namespace}). Wait a few minutes, then run the wizard again.`);
 }
 
 export async function createResourceGroup(

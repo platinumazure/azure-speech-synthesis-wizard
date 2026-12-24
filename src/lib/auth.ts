@@ -1,13 +1,71 @@
 import type { TokenCredential } from "@azure/identity";
 import { DeviceCodeCredential, InteractiveBrowserCredential } from "@azure/identity";
 import * as p from "@clack/prompts";
-import open from "open";
-import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID } from "../config.js";
+import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID, MICROSOFT_SIGNUP_URL } from "../config.js";
+import { exitWizard, offerToOpen } from "./terminal.js";
 import { clearCache, loadAuthenticationRecord, registerFileCachePlugin, saveAuthenticationRecord } from "./tokenCache.js";
 
 const CACHE_OPTIONS = { enabled: true, unsafeAllowUnencryptedStorage: true } as const;
 
+const TENANT_ID_URL =
+  "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview";
+
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Walks someone through creating a personal Microsoft account, then on to the
+ * Azure sign-up they'll also need. Always exits: they run the wizard again
+ * once both are done.
+ */
+async function guideAccountCreation(): Promise<never> {
+  p.note(
+    "A Microsoft account is free. To create one:\n\n" +
+      "1. Open the link below.\n" +
+      "2. Enter an email address you already use (Gmail is fine), or choose the\n" +
+      "   option to get a new Outlook address.\n" +
+      "3. Follow the prompts. You may be asked for a password, your name, your\n" +
+      "   country and your birthdate.\n" +
+      "4. If Microsoft emails you a code, enter it to confirm the address.\n" +
+      "5. Come back to this window.",
+    "Create a Microsoft account",
+  );
+  const opened = await offerToOpen(MICROSOFT_SIGNUP_URL, "Open the account sign-up page in your browser now?");
+  if (p.isCancel(opened)) {
+    p.cancel("Setup cancelled.");
+    return exitWizard(1);
+  }
+
+  const created = await p.confirm({ message: "Have you created your account?", initialValue: true });
+  if (p.isCancel(created) || !created) {
+    p.cancel("When you've created your account, run this wizard again.");
+    return exitWizard(1);
+  }
+
+  return guideAzureSignUp();
+}
+
+/** Azure sign-up has to happen in the browser, so this always exits afterwards. */
+async function guideAzureSignUp(): Promise<never> {
+  p.note(
+    "You need to sign up for Azure (Microsoft's cloud service) in your browser,\n" +
+      "using your Microsoft account. It asks for a phone number and a credit or\n" +
+      "debit card to confirm who you are.\n\n" +
+      "Microsoft's free trial ends after 30 days. To keep your key working after\n" +
+      "that, upgrade to \"pay-as-you-go\" on the Azure website. The free speech\n" +
+      "tier this wizard uses stays free.",
+    "Sign up for Azure",
+  );
+  const opened = await offerToOpen(AZURE_SIGNUP_URL, "Open the Azure sign-up page in your browser now?");
+  if (p.isCancel(opened)) {
+    p.cancel("Setup cancelled.");
+  } else {
+    p.cancel(
+      "When you've finished signing up, run this wizard again and choose\n" +
+        "\"Personal Microsoft account\".",
+    );
+  }
+  return exitWizard(1);
+}
 
 /**
  * Azure Resource Manager can't resolve an arbitrary personal (Microsoft)
@@ -28,65 +86,75 @@ const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 async function resolveTenantId(): Promise<string> {
   const accountType = await p.select({
-    message: "What kind of Microsoft account are you signing in with?",
+    message: "Which kind of Microsoft account do you have?",
     options: [
-      { value: "org", label: "Work or school account", hint: "issued by your employer/school" },
+      { value: "org", label: "Work or school account", hint: "one your job or school gave you" },
       {
         value: "personal",
         label: "Personal Microsoft account",
-        hint: "Outlook.com, Hotmail, or any email you used to sign up for Azure yourself",
+        hint: "one you created yourself, such as Outlook, Hotmail or Gmail",
       },
+      { value: "none", label: "I don't have a Microsoft account yet", hint: "we'll help you create one" },
     ],
   });
   if (p.isCancel(accountType)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
 
   if (accountType === "org") {
     return "organizations";
   }
 
+  if (accountType === "none") {
+    return guideAccountCreation();
+  }
+
   const hasSubscription = await p.confirm({
-    message: "Have you already signed up for Azure with this account before?",
+    message: "Have you already signed up for Azure (Microsoft's cloud service) with this account?",
     initialValue: true,
   });
   if (p.isCancel(hasSubscription)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
 
   if (!hasSubscription) {
-    p.note(
-      "Personal Microsoft accounts need to complete Azure's one-time browser sign-up\n" +
-        "(identity/payment verification -- this can't be automated) before this wizard can\n" +
-        "sign you in. A free account gets you the F0 tier used by this wizard at no cost.",
-      "One manual step required first",
-    );
-    const proceed = await p.confirm({
-      message: `Open ${AZURE_SIGNUP_URL} in your browser now?`,
-      initialValue: true,
-    });
-    if (!p.isCancel(proceed) && proceed) {
-      await open(AZURE_SIGNUP_URL);
-    }
-    p.cancel("Once you've finished signing up, re-run this wizard to continue.");
-    process.exit(1);
+    return guideAzureSignUp();
   }
 
   p.note(
-    "Open https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview,\n" +
-      "then copy the 'Tenant ID' shown there (a GUID like 11111111-2222-3333-4444-555555555555).\n" +
-      "This is a one-time lookup -- it's the directory Azure auto-created for you when you signed up.",
-    "We need your Azure tenant ID",
+    "Personal Microsoft accounts need one extra step.\n\n" +
+      "Sign-in 1, on the Azure website: find your \"Tenant ID\", a code that\n" +
+      "identifies your own space in Azure, and paste it here. It isn't a password.\n\n" +
+      "Sign-in 2, opened by this wizard: give it permission to set up the speech\n" +
+      "service for you.\n\n" +
+      "Use the same account both times. The wizard remembers you, so you normally\n" +
+      "won't need to do this again on this computer.",
+    "You'll sign in twice. This is expected.",
   );
+  p.note(
+    "1. Open the link below and sign in.\n" +
+      "2. Find \"Tenant ID\" on the page.\n" +
+      "3. Click the copy icon next to it.\n" +
+      "4. Come back to this window and paste it.",
+    "Sign-in 1 of 2: find your Tenant ID",
+  );
+  const opened = await offerToOpen(TENANT_ID_URL, "Open this page in your browser now?");
+  if (p.isCancel(opened)) {
+    p.cancel("Setup cancelled.");
+    return exitWizard(1);
+  }
   const tenantId = await p.text({
     message: "Paste your Tenant ID",
-    validate: (value) => (GUID_RE.test(value.trim()) ? undefined : "That doesn't look like a Tenant ID (expected a GUID)"),
+    validate: (value) =>
+      GUID_RE.test((value ?? "").trim())
+        ? undefined
+        : "That doesn't look like a Tenant ID. It looks like 11111111-2222-3333-4444-555555555555.",
   });
   if (p.isCancel(tenantId)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
   return tenantId.trim();
 }
@@ -121,7 +189,7 @@ export async function signIn(): Promise<TokenCredential> {
     });
     if (p.isCancel(useExisting)) {
       p.cancel("Setup cancelled.");
-      process.exit(1);
+      return exitWizard(1);
     }
     if (!useExisting) {
       await clearCache();
@@ -139,12 +207,25 @@ export async function signIn(): Promise<TokenCredential> {
     authenticationRecord: cachedRecord,
   });
 
+  if (!cachedRecord) {
+    p.note(
+      "Your browser will open. Sign in, then choose Accept to let this wizard set up\n" +
+        "the speech service for you.\n\n" +
+        "You may see an \"unverified\" publisher warning. That's expected, because this\n" +
+        "wizard hasn't gone through Microsoft's publisher check." +
+        (tenantId === "organizations"
+          ? "\n\nIf it says an administrator must approve, ask your IT team."
+          : ""),
+      tenantId === "organizations" ? "Sign in and give permission" : "Sign-in 2 of 2: give permission",
+    );
+  }
+
   // enableCae declares the "cp1" client capability up front, so Azure AD can
   // fold any Continuous Access Evaluation step-up requirement into this one
   // token request instead of issuing a token and then challenging for cp1 in
   // a second interactive round (the extra browser popup seen without this).
   const spinner = p.spinner();
-  spinner.start(cachedRecord ? `Signing in as ${cachedRecord.username}` : "Opening your browser to sign in to Azure");
+  spinner.start(cachedRecord ? `Signing in as ${cachedRecord.username}` : "Waiting for you to sign in using your browser");
   try {
     const record = await interactive.authenticate(ARM_SCOPE, { enableCae: true });
     await interactive.getToken(ARM_SCOPE, { enableCae: true });
@@ -154,7 +235,7 @@ export async function signIn(): Promise<TokenCredential> {
     }
     return interactive;
   } catch {
-    spinner.stop("Couldn't complete browser sign-in, falling back to device code.");
+    spinner.stop("Your browser didn't finish signing in. Try this instead.");
   }
 
   const deviceCode = new DeviceCodeCredential({
@@ -163,7 +244,8 @@ export async function signIn(): Promise<TokenCredential> {
     tokenCachePersistenceOptions: CACHE_OPTIONS,
     authenticationRecord: cachedRecord,
     userPromptCallback: (info) => {
-      p.log.info(`To sign in, open ${info.verificationUri} and enter the code: ${info.userCode}`);
+      p.log.info("Open this page on any device, then enter the code shown below it:");
+      p.log.message(`${info.verificationUri}\nCode: ${info.userCode}`);
     },
   });
 

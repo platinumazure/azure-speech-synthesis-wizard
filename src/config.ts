@@ -9,6 +9,8 @@ export const ENTRA_CLIENT_ID = process.env.AZURE_SPEECH_WIZARD_CLIENT_ID ?? "b72
 
 export const ARM_SCOPE = "https://management.azure.com/user_impersonation";
 
+export const MICROSOFT_SIGNUP_URL = "https://signup.live.com";
+
 export const AZURE_SIGNUP_URL = "https://azure.microsoft.com/free";
 
 export const SUBSCRIPTION_MANAGEMENT_URL = "https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBlade";
