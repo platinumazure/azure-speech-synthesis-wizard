@@ -10,12 +10,14 @@ async function main(): Promise<void> {
   p.log.message(
     "This sets up Microsoft's text-to-speech service (Azure Speech) for free and\n" +
       "gives you the two things apps ask for: a Key and a Region.\n\n" +
-      "You'll need a Microsoft account (we can help if you don't have one). If you\n" +
-      "haven't used Azure (Microsoft's cloud service) before, you'll also sign up in\n" +
-      "your browser, which asks for a phone number and a credit or debit card.\n\n" +
-      "A card is required even though this wizard uses the free tier. You won't be\n" +
-      "charged for the free tier. Microsoft uses the card to confirm who you are, and\n" +
-      "may place a small temporary hold on it.",
+      "Prerequisites:\n\n" +
+      "• A Microsoft account (we can help if you don't have one)\n" +
+      "• An Azure account (Azure is Microsoft's cloud service). If you don't have one,\n" +
+      "  you'll sign up in your browser, which asks for:\n" +
+      "    - A phone number\n" +
+      "    - A credit or debit card. This is required even though this wizard uses the\n" +
+      "      free tier. You won't be charged for the free tier. Microsoft uses the card\n" +
+      "      to confirm who you are, and may place a small temporary hold on it.",
   );
 
   const credential = await stepSignIn();
