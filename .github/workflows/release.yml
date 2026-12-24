@@ -19,10 +19,7 @@ jobs:
           - os: ubuntu-latest
             target: linux-x64
             artifact: azure-speech-wizard-linux-x64
-          - os: macos-13
-            target: macos-x64
-            artifact: azure-speech-wizard-macos-x64
-          - os: macos-15
+          - os: macos-26
             target: macos-arm64
             artifact: azure-speech-wizard-macos-arm64
     runs-on: ${{ matrix.os }}
