@@ -1,8 +1,8 @@
 import type { TokenCredential } from "@azure/identity";
 import * as p from "@clack/prompts";
-import open from "open";
 import { hasAnySubscriptionHistory, listSubscriptions, type SubscriptionInfo } from "../lib/arm.js";
 import { AZURE_SIGNUP_URL, SUBSCRIPTION_MANAGEMENT_URL } from "../config.js";
+import { exitWizard, offerToOpen } from "../lib/terminal.js";
 
 const POLL_INTERVAL_MS = 10_000;
 const CREATE_NEW = "__create_new__";
@@ -12,7 +12,11 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function stepSubscription(credential: TokenCredential): Promise<SubscriptionInfo> {
-  p.log.step("Step 2: Choose an Azure subscription");
+  p.log.step("Step 2 of 4: Choose an Azure subscription");
+  p.log.message(
+    "In Azure, a \"subscription\" is the account your services are billed under.\n" +
+      "It doesn't mean you're paying a monthly fee.",
+  );
 
   let subscriptions = await listSubscriptions(credential);
 
@@ -20,44 +24,42 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
     const returningAccount = await hasAnySubscriptionHistory(credential);
     const targetUrl = returningAccount ? SUBSCRIPTION_MANAGEMENT_URL : AZURE_SIGNUP_URL;
 
-    p.log.warn("No active Azure subscription found on your account.");
+    p.log.warn("Your account doesn't have an active Azure subscription.");
     if (returningAccount) {
       p.note(
-        "Your account has used Azure before, but doesn't currently have an active (enabled)\n" +
-          "subscription -- e.g. a previous one was canceled. This opens the subscriptions\n" +
-          "management page, where you can add a new one.",
-        "One manual step required",
+        "You've used Azure before, but no subscription is active right now. On the page\n" +
+          "below, upgrade your old one to \"pay-as-you-go\" (for example, if a free trial\n" +
+          "ended) or add a new one.",
+        "One step to do in your browser",
       );
     } else {
       p.note(
-        "Azure requires a browser sign-up (with identity/payment verification) to create your\n" +
-          "first subscription -- this can't be automated. A free account gets you the F0 tier\n" +
-          "used by this wizard at no cost.",
-        "One manual step required",
+        "Sign up in your browser. It asks for a phone number and a credit or debit card\n" +
+          "to confirm who you are.\n\n" +
+          "Microsoft's free trial ends after 30 days. To keep your key working after\n" +
+          "that, upgrade to \"pay-as-you-go\" on the Azure website. The free speech\n" +
+          "tier this wizard uses stays free.",
+        "One step to do in your browser",
       );
     }
-    const proceed = await p.confirm({
-      message: `Open ${targetUrl} in your browser now?`,
-      initialValue: true,
-    });
-    if (p.isCancel(proceed) || !proceed) {
-      p.cancel("Setup cancelled. Re-run the wizard once you have a subscription.");
-      process.exit(1);
+    const opened = await offerToOpen(targetUrl, "Open this page in your browser now?");
+    if (opened !== true) {
+      p.cancel("Setup cancelled. Run this wizard again once you have a subscription.");
+      return exitWizard(1);
     }
-    await open(targetUrl);
 
     const spinner = p.spinner();
-    spinner.start("Waiting for your subscription to appear (this checks automatically every 10s)");
+    spinner.start("Waiting for your subscription (checks every 10 seconds)");
     let elapsed = 0;
     while (subscriptions.length === 0) {
       await sleep(POLL_INTERVAL_MS);
       elapsed += POLL_INTERVAL_MS;
       spinner.message(
-        `Still waiting (${Math.round(elapsed / 1000)}s) -- finish signing up in your browser. Press Ctrl+C to stop.`,
+        `Still waiting (${Math.round(elapsed / 1000)}s). Finish in your browser, or press Ctrl+C to stop.`,
       );
       subscriptions = await listSubscriptions(credential);
     }
-    spinner.stop("Subscription detected!");
+    spinner.stop("Found your subscription!");
   }
 
   const choice = await p.select({
@@ -73,25 +75,18 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
   });
   if (p.isCancel(choice)) {
     p.cancel("Setup cancelled.");
-    process.exit(1);
+    return exitWizard(1);
   }
 
   if (choice === CREATE_NEW) {
     p.note(
-      "Azure doesn't offer an API for creating an additional subscription on an individual\n" +
-        "(pay-as-you-go) account -- it has to be done in the browser, same as the original\n" +
-        "sign-up. This opens the subscriptions management page, where you can add a new one.",
-      "One manual step required",
+      "This has to be done on the Azure website. Add the subscription on the page\n" +
+        "below, then run this wizard again.",
+      "One step to do in your browser",
     );
-    const proceed = await p.confirm({
-      message: `Open ${SUBSCRIPTION_MANAGEMENT_URL} in your browser now?`,
-      initialValue: true,
-    });
-    if (!p.isCancel(proceed) && proceed) {
-      await open(SUBSCRIPTION_MANAGEMENT_URL);
-    }
-    p.cancel("Once you've created the new subscription, re-run this wizard to use it.");
-    process.exit(1);
+    await offerToOpen(SUBSCRIPTION_MANAGEMENT_URL, "Open this page in your browser now?");
+    p.cancel("Run this wizard again once you've added the subscription.");
+    return exitWizard(1);
   }
 
   return subscriptions.find((s) => s.subscriptionId === choice)!;

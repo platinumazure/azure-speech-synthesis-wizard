@@ -1,15 +1,16 @@
 import type { TokenCredential } from "@azure/identity";
 import * as p from "@clack/prompts";
 import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { getSpeechAccountCredentials } from "../lib/arm.js";
-import type { SelectedSpeechResource } from "./03-speech-resource.js";
+import { tierLabel, type SelectedSpeechResource } from "./03-speech-resource.js";
 
 export async function stepOutput(
   credential: TokenCredential,
   subscriptionId: string,
   selection: SelectedSpeechResource,
 ): Promise<void> {
-  p.log.step("Step 4: Your Speech resource credentials");
+  p.log.step("Step 4 of 4: Your Key and Region");
 
   const creds = await getSpeechAccountCredentials(
     credential,
@@ -18,61 +19,47 @@ export async function stepOutput(
     selection.account,
   );
 
-  const sku = selection.account.sku?.name ?? "unknown";
+  const sku = selection.account.sku?.name;
 
   p.note(
     [
       `Resource name:     ${creds.resourceName}`,
       `Resource group:    ${creds.resourceGroupName}`,
       `Subscription ID:   ${creds.subscriptionId}`,
-      `SKU:               ${sku}`,
-      `Region:            ${creds.region}`,
+      `Tier:              ${tierLabel(sku)}`,
       `Endpoint:          ${creds.endpoint}`,
-      `Key 1:             ${creds.key1}`,
-      `Key 2:             ${creds.key2}`,
+      `Spare key:         ${creds.key2}`,
     ].join("\n"),
-    "Your Speech resource is ready",
-  );
-
-  p.note(
-    "Most integrations only need two values:\n" +
-      `  Subscription Key:  ${creds.key1}\n` +
-      `  Region:            ${creds.region}\n\n` +
-      "For example, Mix It Up's Azure Speech integration asks for exactly these two fields.\n" +
-      "Some integrations instead want the full endpoint URL shown above -- use whichever your\n" +
-      "tool's docs ask for; they both point at the same resource.",
-    "For your integration (e.g. Mix It Up)",
+    "Other details (most people don't need these)",
   );
 
   if (sku === "F0") {
-    p.log.warn(
-      "Free tier (F0) limits: 0.5M text-to-speech characters/month, 20 requests per 60 seconds,\n" +
-        "1 concurrent request. These limits are fixed and can't be raised -- upgrade the resource\n" +
-        "to S0 in the Azure portal if you outgrow them.",
+    p.log.info(
+      "Free tier limits: about 500,000 characters of speech a month, 20 requests a\n" +
+        "minute, one at a time. If you need more, you can switch to the paid tier on the\n" +
+        "Azure website.",
     );
   }
 
-  p.note(
-    "You already have everything you need shown above to enter into your integration -- saving\n" +
-      "a copy here is optional. It just means that if you ever need to look up the key/region\n" +
-      "again later, you can open this file yourself and read the values instead of signing in\n" +
-      "and running this wizard again (e.g. setting up a second tool, reinstalling Mix It Up, or\n" +
-      "switching PCs). This wizard won't read the file back in or use it automatically.",
-    "About saving a backup file",
+  // Printed last and outside of a note box, so these are easy to find and copy.
+  p.log.success("Your speech service is ready. Copy these two values into your app:");
+  p.log.message(`Key:     ${creds.key1}\nRegion:  ${creds.region}`);
+  p.log.warn(
+    "Your Key works like a password. Don't share it or show it on stream.\n" +
+      "Some apps call it a \"Subscription Key\" (it isn't the Subscription ID). If an\n" +
+      "app asks for an \"Endpoint\", use the one under Other details.",
   );
 
   const shouldSave = await p.confirm({
-    message: "Save a backup copy to azure-speech-credentials.json on this computer?",
+    message: "Save a backup copy on this computer, so you can look these up later?",
     initialValue: true,
   });
   if (!p.isCancel(shouldSave) && shouldSave) {
-    const path = "azure-speech-credentials.json";
+    const path = resolve("azure-speech-credentials.json");
     await writeFile(path, JSON.stringify(creds, null, 2) + "\n", "utf8");
-    p.log.warn(
-      `Saved to ${path}. Treat this file like a password -- anyone who gets it can use your Speech\n` +
-        "resource, so don't share it, email it, or upload it anywhere (including to version control).",
-    );
+    p.log.warn("Saved to the file below. It contains your keys, so don't share or upload it.");
+    p.log.message(path);
   }
 
-  p.outro("All set! Your Azure Speech resource is ready to use.");
+  p.outro("All set!");
 }

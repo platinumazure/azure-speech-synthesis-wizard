@@ -3,6 +3,6 @@ import * as p from "@clack/prompts";
 import { signIn } from "../lib/auth.js";
 
 export async function stepSignIn(): Promise<TokenCredential> {
-  p.log.step("Step 1: Sign in to Azure");
+  p.log.step("Step 1 of 4: Sign in");
   return signIn();
 }
