@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: win-x64
+            artifact: azure-speech-wizard-win-x64.exe
+          - os: ubuntu-latest
+            target: linux-x64
+            artifact: azure-speech-wizard-linux-x64
+          - os: macos-13
+            target: macos-x64
+            artifact: azure-speech-wizard-macos-x64
+          - os: macos-14
+            target: macos-arm64
+            artifact: azure-speech-wizard-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx tsx scripts/package.ts ${{ matrix.target }}
+      - name: Make executable
+        if: runner.os != 'Windows'
+        shell: bash
+        run: chmod +x dist/${{ matrix.artifact }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Flatten artifacts
+        run: |
+          mkdir release
+          find artifacts -type f -exec cp {} release/ \;
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

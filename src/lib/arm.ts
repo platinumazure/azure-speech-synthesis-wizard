@@ -13,12 +13,17 @@ export interface SubscriptionInfo {
  * Lists subscriptions visible in the signed-in user's home tenant. Covers
  * the common case (personal/trial accounts live in a single tenant);
  * cross-tenant enumeration is intentionally out of scope for this wizard.
+ *
+ * Canceling a subscription in the portal doesn't remove it from this list --
+ * it stays with state "Disabled"/"Deleted" instead. Only "Enabled" ones are
+ * usable for creating resources, so the rest are filtered out here rather
+ * than offered as a choice that would fail later.
  */
 export async function listSubscriptions(credential: TokenCredential): Promise<SubscriptionInfo[]> {
   const client = new SubscriptionClient(credential);
   const results: SubscriptionInfo[] = [];
   for await (const sub of client.subscriptions.list()) {
-    if (sub.subscriptionId && sub.displayName) {
+    if (sub.subscriptionId && sub.displayName && sub.state === "Enabled") {
       results.push({
         id: sub.id ?? sub.subscriptionId,
         subscriptionId: sub.subscriptionId,
