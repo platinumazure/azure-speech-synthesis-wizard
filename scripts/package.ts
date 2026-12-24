@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 
 const allTargets = [
   { arch: "win-x64", output: "dist/azure-speech-wizard-win-x64.exe" },
+  { arch: "win-arm64", output: "dist/azure-speech-wizard-win-arm64.exe" },
   { arch: "macos-x64", output: "dist/azure-speech-wizard-macos-x64" },
   { arch: "macos-arm64", output: "dist/azure-speech-wizard-macos-arm64" },
   { arch: "linux-x64", output: "dist/azure-speech-wizard-linux-x64" },

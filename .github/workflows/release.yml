@@ -16,6 +16,9 @@ jobs:
           - os: windows-latest
             target: win-x64
             artifact: azure-speech-wizard-win-x64.exe
+          - os: windows-11-arm
+            target: win-arm64
+            artifact: azure-speech-wizard-win-arm64.exe
           - os: ubuntu-latest
             target: linux-x64
             artifact: azure-speech-wizard-linux-x64
@@ -55,3 +58,4 @@ jobs:
         with:
           files: release/*
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
