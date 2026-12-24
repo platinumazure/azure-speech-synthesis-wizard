@@ -110,3 +110,4 @@ Azure allows one F0 Speech resource per subscription per region, with fixed
 quotas: 0.5M TTS characters/month, 20 requests/60s, 1 concurrent request.
 The wizard will tell you if an F0 resource already exists in a region and
 offer to pick a different region or use the paid S0 tier instead.
+<!-- CI smoke test, safe to delete -->
