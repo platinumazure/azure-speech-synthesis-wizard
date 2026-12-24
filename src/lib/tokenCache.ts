@@ -1,7 +1,7 @@
 import type { AuthenticationRecord } from "@azure/identity";
 import { deserializeAuthenticationRecord, serializeAuthenticationRecord, useIdentityPlugin } from "@azure/identity";
 import type { ICachePlugin, TokenCacheContext } from "@azure/msal-node";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -61,4 +61,10 @@ export async function loadAuthenticationRecord(): Promise<AuthenticationRecord |
 export async function saveAuthenticationRecord(record: AuthenticationRecord): Promise<void> {
   await mkdir(CACHE_DIR, { recursive: true });
   await writeFile(RECORD_FILE, serializeAuthenticationRecord(record), { encoding: "utf8", mode: 0o600 });
+}
+
+/** Wipes the persisted token cache and auth record, e.g. to switch accounts. */
+export async function clearCache(): Promise<void> {
+  await rm(CACHE_FILE, { force: true });
+  await rm(RECORD_FILE, { force: true });
 }

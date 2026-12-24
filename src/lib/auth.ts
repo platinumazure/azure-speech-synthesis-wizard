@@ -3,7 +3,7 @@ import { DeviceCodeCredential, InteractiveBrowserCredential } from "@azure/ident
 import * as p from "@clack/prompts";
 import open from "open";
 import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID } from "../config.js";
-import { loadAuthenticationRecord, registerFileCachePlugin, saveAuthenticationRecord } from "./tokenCache.js";
+import { clearCache, loadAuthenticationRecord, registerFileCachePlugin, saveAuthenticationRecord } from "./tokenCache.js";
 
 const CACHE_OPTIONS = { enabled: true, unsafeAllowUnencryptedStorage: true } as const;
 
@@ -113,7 +113,22 @@ export async function signIn(): Promise<TokenCredential> {
   // popup if the cached refresh token is missing/expired/revoked -- so a
   // cached record both skips re-asking the account-type questions below
   // *and* skips the browser round trip entirely on a successful cache hit.
-  const cachedRecord = await loadAuthenticationRecord();
+  let cachedRecord = await loadAuthenticationRecord();
+  if (cachedRecord) {
+    const useExisting = await p.confirm({
+      message: `Continue signed in as ${cachedRecord.username}?`,
+      initialValue: true,
+    });
+    if (p.isCancel(useExisting)) {
+      p.cancel("Setup cancelled.");
+      process.exit(1);
+    }
+    if (!useExisting) {
+      await clearCache();
+      cachedRecord = undefined;
+    }
+  }
+
   const tenantId = cachedRecord?.tenantId ?? (await resolveTenantId());
 
   const interactive = new InteractiveBrowserCredential({

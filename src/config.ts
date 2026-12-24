@@ -11,4 +11,6 @@ export const ARM_SCOPE = "https://management.azure.com/user_impersonation";
 
 export const AZURE_SIGNUP_URL = "https://azure.microsoft.com/free";
 
+export const SUBSCRIPTION_MANAGEMENT_URL = "https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBlade";
+
 export const APP_NAME = "Azure Speech Synthesis Wizard";

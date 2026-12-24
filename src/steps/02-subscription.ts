@@ -2,9 +2,10 @@ import type { TokenCredential } from "@azure/identity";
 import * as p from "@clack/prompts";
 import open from "open";
 import { listSubscriptions, type SubscriptionInfo } from "../lib/arm.js";
-import { AZURE_SIGNUP_URL } from "../config.js";
+import { AZURE_SIGNUP_URL, SUBSCRIPTION_MANAGEMENT_URL } from "../config.js";
 
 const POLL_INTERVAL_MS = 10_000;
+const CREATE_NEW = "__create_new__";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,23 +48,39 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
     spinner.stop("Subscription detected!");
   }
 
-  if (subscriptions.length === 1) {
-    const only = subscriptions[0]!;
-    p.log.info(`Using subscription "${only.displayName}".`);
-    return only;
-  }
-
   const choice = await p.select({
-    message: "Multiple subscriptions found -- which one should this wizard use?",
-    options: subscriptions.map((s) => ({
-      value: s.subscriptionId,
-      label: s.displayName,
-      hint: s.subscriptionId,
-    })),
+    message: "Which Azure subscription should this wizard use?",
+    options: [
+      ...subscriptions.map((s) => ({
+        value: s.subscriptionId,
+        label: s.displayName,
+        hint: s.subscriptionId,
+      })),
+      { value: CREATE_NEW, label: "Create a new subscription" },
+    ],
   });
   if (p.isCancel(choice)) {
     p.cancel("Setup cancelled.");
     process.exit(1);
   }
+
+  if (choice === CREATE_NEW) {
+    p.note(
+      "Azure doesn't offer an API for creating an additional subscription on an individual\n" +
+        "(pay-as-you-go) account -- it has to be done in the browser, same as the original\n" +
+        "sign-up. This opens the subscriptions management page, where you can add a new one.",
+      "One manual step required",
+    );
+    const proceed = await p.confirm({
+      message: `Open ${SUBSCRIPTION_MANAGEMENT_URL} in your browser now?`,
+      initialValue: true,
+    });
+    if (!p.isCancel(proceed) && proceed) {
+      await open(SUBSCRIPTION_MANAGEMENT_URL);
+    }
+    p.cancel("Once you've created the new subscription, re-run this wizard to use it.");
+    process.exit(1);
+  }
+
   return subscriptions.find((s) => s.subscriptionId === choice)!;
 }

@@ -41,6 +41,41 @@ export async function listResourceGroups(
   return results;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Azure requires each resource provider namespace (e.g. Microsoft.CognitiveServices)
+ * to be explicitly registered on a subscription before it can create resources of
+ * that type. The portal auto-registers common providers silently on first use, but
+ * a subscription that's never been touched outside the portal -- like a freshly
+ * auto-provisioned "Azure subscription 1" -- won't have it registered yet, and the
+ * ARM SDK doesn't register providers on your behalf. This mirrors what the portal
+ * does implicitly: kick off registration and wait for it to complete.
+ */
+export async function ensureResourceProviderRegistered(
+  credential: TokenCredential,
+  subscriptionId: string,
+  namespace: string,
+): Promise<void> {
+  const client = new ResourceManagementClient(credential, subscriptionId);
+  const existing = await client.providers.get(namespace);
+  if (existing.registrationState === "Registered") {
+    return;
+  }
+
+  await client.providers.register(namespace);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const provider = await client.providers.get(namespace);
+    if (provider.registrationState === "Registered") {
+      return;
+    }
+    await sleep(2_000);
+  }
+  throw new Error(`Timed out waiting for resource provider "${namespace}" to register on this subscription.`);
+}
+
 export async function createResourceGroup(
   credential: TokenCredential,
   subscriptionId: string,

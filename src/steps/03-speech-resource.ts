@@ -4,6 +4,7 @@ import type { Account } from "@azure/arm-cognitiveservices";
 import {
   createResourceGroup,
   createSpeechAccount,
+  ensureResourceProviderRegistered,
   listResourceGroups,
   listSpeechAccounts,
   resourceGroupFromAccountId,
@@ -78,6 +79,11 @@ async function createNewSpeechResource(
     process.exit(1);
   }
   const accountName = accountNameInput || defaultAccountName;
+
+  const providerSpinner = p.spinner();
+  providerSpinner.start("Checking Microsoft.CognitiveServices is registered on this subscription");
+  await ensureResourceProviderRegistered(credential, subscription.subscriptionId, "Microsoft.CognitiveServices");
+  providerSpinner.stop("Microsoft.CognitiveServices is registered.");
 
   for (;;) {
     const spinner = p.spinner();
