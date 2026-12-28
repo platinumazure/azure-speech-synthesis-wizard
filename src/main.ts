@@ -20,12 +20,15 @@ async function main(): Promise<void> {
       "      to confirm who you are, and may place a small temporary hold on it.",
   );
 
+  // Run the four wizard steps in order, each feeding its result to the next.
   const credential = await stepSignIn();
   const subscription = await stepSubscription(credential);
   const speechResource = await stepSpeechResource(credential, subscription);
   await stepOutput(credential, subscription.subscriptionId, speechResource);
 }
 
+// Every path ends in exitWizard so the window stays open until the user has read it.
+// Uncaught errors are shown as a message rather than a stack trace.
 main()
   .then(() => exitWizard(0))
   .catch((err) => {

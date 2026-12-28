@@ -5,6 +5,7 @@ import { AZURE_SIGNUP_URL, SUBSCRIPTION_MANAGEMENT_URL } from "../config.js";
 import { exitWizard, offerToOpen } from "../lib/terminal.js";
 
 const POLL_INTERVAL_MS = 10_000;
+// Sentinel menu value that can't collide with a real subscription ID.
 const CREATE_NEW = "__create_new__";
 
 function sleep(ms: number): Promise<void> {
@@ -20,6 +21,7 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
 
   let subscriptions = await listSubscriptions(credential);
 
+  // No usable subscription: send the user to the right portal page, then wait for one.
   if (subscriptions.length === 0) {
     const returningAccount = await hasAnySubscriptionHistory(credential);
     const targetUrl = returningAccount ? SUBSCRIPTION_MANAGEMENT_URL : AZURE_SIGNUP_URL;
@@ -42,6 +44,7 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
         "One step to do in your browser",
       );
     }
+    // Ask before opening the browser; declining ends the wizard.
     const opened = await offerToOpen(targetUrl, "Open this page in your browser now?");
     if (opened !== true) {
       p.cancel("Setup cancelled. Run this wizard again once you have a subscription.");
@@ -51,6 +54,7 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
     const spinner = p.spinner();
     spinner.start("Waiting for your subscription (checks every 10 seconds)");
     let elapsed = 0;
+    // No timeout: keep polling until a subscription shows up or the user presses Ctrl+C.
     while (subscriptions.length === 0) {
       await sleep(POLL_INTERVAL_MS);
       elapsed += POLL_INTERVAL_MS;
@@ -62,6 +66,7 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
     spinner.stop("Found your subscription!");
   }
 
+  // Let the user pick a subscription, or choose to create another one.
   const choice = await p.select({
     message: "Which Azure subscription should this wizard use?",
     options: [
@@ -78,6 +83,7 @@ export async function stepSubscription(credential: TokenCredential): Promise<Sub
     return exitWizard(1);
   }
 
+  // Creating another subscription is manual, so open the portal and exit.
   if (choice === CREATE_NEW) {
     p.note(
       "This has to be done on the Azure website. Add the subscription on the page\n" +

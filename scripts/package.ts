@@ -8,6 +8,7 @@ const allTargets = [
   { arch: "linux-x64", output: "dist/azure-speech-wizard-linux-x64" },
 ];
 
+// Optional target name, e.g. `npm run package -- win-x64`; all targets if omitted.
 const requested = process.argv[2];
 const targets = requested ? allTargets.filter((t) => t.arch === requested) : allTargets;
 if (requested && targets.length === 0) {
@@ -15,6 +16,7 @@ if (requested && targets.length === 0) {
   process.exit(1);
 }
 
+// Run pkg once per target to wrap the bundle and a Node runtime into one executable.
 for (const target of targets) {
   console.log(`Packaging ${target.arch}...`);
   execFileSync(
@@ -33,6 +35,7 @@ for (const target of targets) {
       // it as plain source instead of failing the build.
       "--fallback-to-source",
     ],
+    // Show pkg's output live. Windows needs a shell because npx is a .cmd script there.
     { stdio: "inherit", shell: process.platform === "win32" },
   );
 }
