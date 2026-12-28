@@ -18,6 +18,7 @@ export interface SelectedSpeechResource {
   resourceGroupName: string;
 }
 
+// Sentinel menu value meaning "create one" instead of picking an existing item.
 const CREATE_NEW = "__create_new__";
 
 export function tierLabel(sku: string | undefined): string {
@@ -35,6 +36,7 @@ export async function stepSpeechResource(
 
   const existing = await listSpeechAccounts(credential, subscription.subscriptionId);
 
+  // Offer to reuse an existing Speech resource before creating another.
   if (existing.length > 0) {
     const choice = await p.select({
       message: "You already have a speech service. Use it, or create a new one?",
@@ -63,6 +65,7 @@ async function createNewSpeechResource(
   credential: TokenCredential,
   subscription: SubscriptionInfo,
 ): Promise<SelectedSpeechResource> {
+  // Gather the region, resource group and name for the new resource.
   const regionChoice = await p.select({
     message: "Which region (server location) is closest to you?",
     options: F0_SPEECH_REGIONS.map((r) => ({ value: r.id, label: r.label, hint: r.id })),
@@ -75,6 +78,7 @@ async function createNewSpeechResource(
 
   const resourceGroupName = await chooseOrCreateResourceGroup(credential, subscription.subscriptionId, region);
 
+  // Start on the free tier; only changes if the user opts into paid S0 below.
   let skuName: "F0" | "S0" = "F0";
   const defaultAccountName = `speech-services-f0-${region}`;
   const accountNameInput = await p.text({
@@ -88,11 +92,14 @@ async function createNewSpeechResource(
   }
   const accountName = accountNameInput || defaultAccountName;
 
+  // The subscription must be registered for Cognitive Services before creation can work.
   const providerSpinner = p.spinner();
   providerSpinner.start("Getting your account ready for speech (this can take a minute)");
   await ensureResourceProviderRegistered(credential, subscription.subscriptionId, "Microsoft.CognitiveServices");
   providerSpinner.stop("Your account is ready.");
 
+  // Try to create the resource, retrying with a new tier or region if the free
+  // tier is unavailable. Success returns; cancelling or other errors exit.
   for (;;) {
     const spinner = p.spinner();
     spinner.start(`Creating "${accountName}" (${tierLabel(skuName)}) in ${region}`);
@@ -132,6 +139,8 @@ async function createNewSpeechResource(
           skuName = "S0";
           continue;
         }
+        // Offer every region except the one that just failed. The resource group
+        // chosen earlier is kept, even if it's in a different region.
         const newRegion = await p.select({
           message: "Which region (server location) is closest to you?",
           options: F0_SPEECH_REGIONS.filter((r) => r.id !== region).map((r) => ({
@@ -178,6 +187,7 @@ async function chooseOrCreateResourceGroup(
     return choice;
   }
 
+  // `defaultValue` is used if the user just presses Enter; `placeholder` only displays it.
   const nameInput = await p.text({
     message: "Name the folder (press Enter to keep the suggested name)",
     defaultValue: defaultName,

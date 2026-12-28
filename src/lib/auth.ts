@@ -5,6 +5,8 @@ import { ARM_SCOPE, AZURE_SIGNUP_URL, ENTRA_CLIENT_ID, MICROSOFT_SIGNUP_URL } fr
 import { exitWizard, offerToOpen } from "./terminal.js";
 import { clearCache, loadAuthenticationRecord, registerFileCachePlugin, saveAuthenticationRecord } from "./tokenCache.js";
 
+// Persist tokens between runs. The "unsafe" flag opts in to unencrypted storage,
+// which our file-based cache uses (see tokenCache.ts).
 const CACHE_OPTIONS = { enabled: true, unsafeAllowUnencryptedStorage: true } as const;
 
 const TENANT_ID_URL =
@@ -97,6 +99,7 @@ async function resolveTenantId(): Promise<string> {
       { value: "none", label: "I don't have a Microsoft account yet", hint: "we'll help you create one" },
     ],
   });
+  // Prompts return a special cancel value on Ctrl+C/Esc instead of throwing.
   if (p.isCancel(accountType)) {
     p.cancel("Setup cancelled.");
     return exitWizard(1);
@@ -119,10 +122,12 @@ async function resolveTenantId(): Promise<string> {
     return exitWizard(1);
   }
 
+  // Never signed up: there's no tenant to sign in to yet, so send them to sign-up and exit.
   if (!hasSubscription) {
     return guideAzureSignUp();
   }
 
+  // Returning user: walk them through copying their tenant ID from the portal.
   p.note(
     "Personal Microsoft accounts need one extra step.\n\n" +
       "Sign-in 1, on the Azure website: find your \"Tenant ID\", a code that\n" +
@@ -147,6 +152,7 @@ async function resolveTenantId(): Promise<string> {
   }
   const tenantId = await p.text({
     message: "Paste your Tenant ID",
+    // Returning undefined means valid; returning a string shows it as the error.
     validate: (value) =>
       GUID_RE.test((value ?? "").trim())
         ? undefined
@@ -197,8 +203,10 @@ export async function signIn(): Promise<TokenCredential> {
     }
   }
 
+  // Only ask about the account type when there's no cached sign-in to take the tenant from.
   const tenantId = cachedRecord?.tenantId ?? (await resolveTenantId());
 
+  // First attempt: browser sign-in, redirecting back to a temporary local server.
   const interactive = new InteractiveBrowserCredential({
     clientId: ENTRA_CLIENT_ID,
     redirectUri: "http://localhost",
@@ -227,6 +235,8 @@ export async function signIn(): Promise<TokenCredential> {
   const spinner = p.spinner();
   spinner.start(cachedRecord ? `Signing in as ${cachedRecord.username}` : "Waiting for you to sign in using your browser");
   try {
+    // authenticate() signs in and returns the account record; getToken() then
+    // confirms that an ARM token can be obtained before we report success.
     const record = await interactive.authenticate(ARM_SCOPE, { enableCae: true });
     await interactive.getToken(ARM_SCOPE, { enableCae: true });
     spinner.stop("Signed in.");
@@ -238,6 +248,7 @@ export async function signIn(): Promise<TokenCredential> {
     spinner.stop("Your browser didn't finish signing in. Try this instead.");
   }
 
+  // Fallback: the user enters a short code in a browser on any device.
   const deviceCode = new DeviceCodeCredential({
     clientId: ENTRA_CLIENT_ID,
     tenantId,

@@ -22,6 +22,7 @@ export interface SubscriptionInfo {
 export async function listSubscriptions(credential: TokenCredential): Promise<SubscriptionInfo[]> {
   const client = new SubscriptionClient(credential);
   const results: SubscriptionInfo[] = [];
+  // The SDK returns a paged async iterator; `for await` walks through every page.
   for await (const sub of client.subscriptions.list()) {
     if (sub.subscriptionId && sub.displayName && sub.state === "Enabled") {
       results.push({
@@ -88,6 +89,7 @@ export async function ensureResourceProviderRegistered(
     return;
   }
 
+  // Request registration, then poll every 2s, up to 30 times (about a minute).
   await client.providers.register(namespace);
   for (let attempt = 0; attempt < 30; attempt++) {
     const provider = await client.providers.get(namespace);
@@ -106,6 +108,7 @@ export async function createResourceGroup(
   location: string,
 ): Promise<ResourceGroup> {
   const client = new ResourceManagementClient(credential, subscriptionId);
+  // A resource group's location is required, even though it's only a container.
   return client.resourceGroups.createOrUpdate(name, { location });
 }
 
@@ -136,6 +139,8 @@ export async function createSpeechAccount(
   options: CreateSpeechAccountOptions,
 ): Promise<Account> {
   const client = new CognitiveServicesManagementClient(credential, options.subscriptionId);
+  // Describe the resource: a Speech service on the chosen pricing tier (SKU),
+  // with no extra properties and no managed identity.
   const params: Account = {
     kind: "SpeechServices",
     sku: { name: options.skuName },
@@ -143,6 +148,7 @@ export async function createSpeechAccount(
     properties: {},
     identity: { type: "None" },
   };
+  // Starts the long-running creation and resolves only once Azure has finished it.
   return client.accounts.beginCreateAndWait(options.resourceGroupName, options.accountName, params);
 }
 
@@ -163,6 +169,7 @@ export async function getSpeechAccountCredentials(
   account: Account,
 ): Promise<SpeechAccountCredentials> {
   const client = new CognitiveServicesManagementClient(credential, subscriptionId);
+  // Keys need their own API call; endpoint and region are already on the account object.
   const accountName = requireName(account);
   const keys = await client.accounts.listKeys(resourceGroupName, accountName);
   if (!keys.key1 || !keys.key2) {
@@ -191,6 +198,7 @@ function requireName(account: Account): string {
 
 /** Resource group name is embedded in the account's ARM resource ID. */
 export function resourceGroupFromAccountId(account: Account): string {
+  // IDs look like /subscriptions/<id>/resourceGroups/<group>/providers/...
   const match = account.id?.match(/\/resourceGroups\/([^/]+)\//i);
   if (!match) {
     throw new Error(`Could not determine resource group for resource "${account.name ?? "unknown"}".`);

@@ -5,6 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+// Both files live in a hidden folder in the user's home directory.
 const CACHE_DIR = join(homedir(), ".azure-speech-wizard");
 const CACHE_FILE = join(CACHE_DIR, "msal-token-cache.json");
 const RECORD_FILE = join(CACHE_DIR, "auth-record.json");
@@ -25,6 +26,7 @@ export function registerFileCachePlugin(): void {
   }
   registered = true;
 
+  // MSAL calls these hooks around each cache access: load the file before, save after.
   const plugin: ICachePlugin = {
     async beforeCacheAccess(context: TokenCacheContext) {
       try {
@@ -37,11 +39,13 @@ export function registerFileCachePlugin(): void {
     async afterCacheAccess(context: TokenCacheContext) {
       if (context.cacheHasChanged) {
         await mkdir(CACHE_DIR, { recursive: true });
+        // 0o600 = only the owner can read/write (largely ignored on Windows).
         await writeFile(CACHE_FILE, context.tokenCache.serialize(), { encoding: "utf8", mode: 0o600 });
       }
     },
   };
 
+  // `cachePluginControl` isn't part of the public plugin context type, hence the cast.
   useIdentityPlugin((context) => {
     (context as { cachePluginControl: { setPersistence: (f: () => Promise<ICachePlugin>) => void } }).cachePluginControl.setPersistence(
       async () => plugin,
@@ -65,6 +69,7 @@ export async function saveAuthenticationRecord(record: AuthenticationRecord): Pr
 
 /** Wipes the persisted token cache and auth record, e.g. to switch accounts. */
 export async function clearCache(): Promise<void> {
+  // `force` makes this a no-op if the file doesn't exist.
   await rm(CACHE_FILE, { force: true });
   await rm(RECORD_FILE, { force: true });
 }

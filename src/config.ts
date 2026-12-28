@@ -7,6 +7,7 @@
  */
 export const ENTRA_CLIENT_ID = process.env.AZURE_SPEECH_WIZARD_CLIENT_ID ?? "b7293866-6319-4ec6-bb27-2c268c35da16";
 
+// Permission requested at sign-in: call Azure Resource Manager (ARM) as the user.
 export const ARM_SCOPE = "https://management.azure.com/user_impersonation";
 
 export const MICROSOFT_SIGNUP_URL = "https://signup.live.com";
