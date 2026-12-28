@@ -21,6 +21,9 @@ export interface SelectedSpeechResource {
 // Sentinel menu value meaning "create one" instead of picking an existing item.
 const CREATE_NEW = "__create_new__";
 
+// Azure's error code for "this subscription can't have another free Speech resource".
+const FREE_TIER_TAKEN_CODE = "CanNotCreateMultipleFreeAccounts";
+
 export function tierLabel(sku: string | undefined): string {
   if (sku === "F0") return "free tier";
   if (sku === "S0") return "paid tier";
@@ -80,17 +83,20 @@ async function createNewSpeechResource(
 
   // Start on the free tier; only changes if the user opts into paid S0 below.
   let skuName: "F0" | "S0" = "F0";
-  const defaultAccountName = `speech-services-f0-${region}`;
-  const accountNameInput = await p.text({
+  // A function because a retry can change the region or tier that the name describes.
+  const defaultResourceName = () => `speech-services-${skuName.toLowerCase()}-${region}`;
+  const initialResourceName = defaultResourceName();
+  const resourceNameInput = await p.text({
     message: "Name your speech service (press Enter to keep the suggested name)",
-    defaultValue: defaultAccountName,
-    placeholder: defaultAccountName,
+    defaultValue: initialResourceName,
+    placeholder: initialResourceName,
   });
-  if (p.isCancel(accountNameInput)) {
+  if (p.isCancel(resourceNameInput)) {
     p.cancel("Setup cancelled.");
     return exitWizard(1);
   }
-  const accountName = accountNameInput || defaultAccountName;
+  // Set only if the user typed a custom name, which retries then keep as is.
+  const customResourceName = resourceNameInput === initialResourceName ? "" : resourceNameInput;
 
   // The subscription must be registered for Cognitive Services before creation can work.
   const providerSpinner = p.spinner();
@@ -101,23 +107,26 @@ async function createNewSpeechResource(
   // Try to create the resource, retrying with a new tier or region if the free
   // tier is unavailable. Success returns; cancelling or other errors exit.
   for (;;) {
+    const resourceName = customResourceName || defaultResourceName();
     const spinner = p.spinner();
-    spinner.start(`Creating "${accountName}" (${tierLabel(skuName)}) in ${region}`);
+    spinner.start(`Creating "${resourceName}" (${tierLabel(skuName)}) in ${region}`);
     try {
       const account = await createSpeechAccount(credential, {
         subscriptionId: subscription.subscriptionId,
         resourceGroupName,
-        accountName,
+        accountName: resourceName,
         location: region,
         skuName,
       });
-      spinner.stop(`Created "${accountName}".`);
+      spinner.stop(`Created "${resourceName}".`);
       return { account, resourceGroupName };
     } catch (err) {
       spinner.stop("Creation failed.");
       const message = err instanceof Error ? err.message : String(err);
 
-      if (skuName === "F0" && /free|f0/i.test(message)) {
+      // Match on the error code: the message text can quote the resource name, which contains "f0".
+      const code = (err as { code?: string }).code;
+      if (skuName === "F0" && code === FREE_TIER_TAKEN_CODE) {
         p.log.warn(
           `Azure wouldn't create a free speech service in "${region}". This usually means you\n` +
             "already have one there (only one is allowed per region).",
@@ -170,7 +179,7 @@ async function chooseOrCreateResourceGroup(
   region: string,
 ): Promise<string> {
   const groups = await listResourceGroups(credential, subscriptionId);
-  const defaultName = `speech-services-f0-${region}`;
+  const defaultName = `speech-services-${region}`;
 
   const choice = await p.select({
     message: "Azure sorts services into folders called \"resource groups\". Which one should this go in?",
