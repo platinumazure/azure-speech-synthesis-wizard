@@ -6,6 +6,7 @@ const allTargets = [
   { arch: "macos-x64", output: "dist/azure-speech-wizard-macos-x64" },
   { arch: "macos-arm64", output: "dist/azure-speech-wizard-macos-arm64" },
   { arch: "linux-x64", output: "dist/azure-speech-wizard-linux-x64" },
+  { arch: "linux-arm64", output: "dist/azure-speech-wizard-linux-arm64" },
 ];
 
 // Optional target name, e.g. `npm run package -- win-x64`; all targets if omitted.
