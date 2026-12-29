@@ -11,7 +11,10 @@
     "dev": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsx scripts/build.ts",
-    "package": "tsx scripts/build.ts && tsx scripts/package.ts"
+    "package": "tsx scripts/build.ts && tsx scripts/package.ts",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
   },
   "engines": {
     "node": ">=18"
@@ -32,6 +35,7 @@
     "@yao-pkg/pkg": "^6.3.0",
     "esbuild": "^0.24.0",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitepress": "^1.6.4"
   }
 }
