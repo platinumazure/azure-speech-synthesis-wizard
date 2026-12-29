@@ -5,6 +5,8 @@ Services resource and hands you the key/region any text-to-speech
 integration needs — no prior Azure experience, and no Azure CLI install,
 required.
 
+**User guide:** https://platinumazure.github.io/azure-speech-synthesis-wizard/
+
 ## Usage
 
 Run the packaged executable for your OS (see Releases), or from source:
@@ -46,7 +48,42 @@ npm run package     # also packages standalone OS executables with @yao-pkg/pkg
 npx tsx scripts/package.ts win-x64
 ```
 
-Valid targets: `win-x64`, `macos-x64`, `macos-arm64`, `linux-x64`.
+Valid targets: `win-x64`, `win-arm64`, `macos-x64`, `macos-arm64`, `linux-x64`.
+
+## Documentation site
+
+The user guide is built with [VitePress](https://vitepress.dev) from the
+Markdown in `docs/`. To work on it locally:
+
+```sh
+npm install
+npm run docs:dev       # dev server that reloads as you edit
+```
+
+Open the URL it prints (by default
+`http://localhost:5173/azure-speech-synthesis-wizard/`).
+
+To check the production build before pushing:
+
+```sh
+npm run docs:build     # writes the site to docs/.vitepress/dist
+npm run docs:preview   # serves that build locally
+```
+
+- The page content is in `docs/index.md`.
+- The title, base path, search and links are set in
+  `docs/.vitepress/config.ts`.
+
+Keep the guide in step with the wizard when you change its prompts, download
+files or behaviour.
+
+### Deployment
+
+The `Docs` workflow (`.github/workflows/docs.yml`) builds and deploys the site
+to GitHub Pages on pushes to `main` that change `docs/`, `package.json`,
+`package-lock.json` or the workflow itself. You can also run it manually from
+the Actions tab. The repository's Pages source (**Settings > Pages**) must be
+set to **GitHub Actions**.
 
 ## One-time setup: registering the Entra ID app
 
@@ -78,7 +115,7 @@ program.
 
 The official persistent-cache plugin (`@azure/identity-cache-persistence`)
 depends on `keytar`'s native binary, which would need to match the exact
-OS/arch of each packaged executable — fragile across the four pkg targets
+OS/arch of each packaged executable — fragile across the pkg targets
 this project builds. Instead, `src/lib/tokenCache.ts` registers a small
 pure-JS cache plugin (via `useIdentityPlugin`) that writes the MSAL token
 cache to `~/.azure-speech-wizard/msal-token-cache.json` in plaintext. This
@@ -102,6 +139,9 @@ scripts/
   build.ts                 esbuild bundle -> single CJS file
   package.ts               @yao-pkg/pkg invocation per target triple
   import-meta-url-shim.js   esbuild import.meta.url workaround for CJS bundling
+docs/
+  index.md                 user guide published to GitHub Pages
+  .vitepress/config.ts     VitePress site settings
 ```
 
 ## Free-tier (F0) limits
