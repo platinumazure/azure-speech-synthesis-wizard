@@ -48,7 +48,8 @@ npm run package     # also packages standalone OS executables with @yao-pkg/pkg
 npx tsx scripts/package.ts win-x64
 ```
 
-Valid targets: `win-x64`, `win-arm64`, `macos-x64`, `macos-arm64`, `linux-x64`.
+Valid targets: `win-x64`, `win-arm64`, `macos-x64`, `macos-arm64`, `linux-x64`,
+`linux-arm64`.
 
 ## Documentation site
 

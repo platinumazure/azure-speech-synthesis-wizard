@@ -25,10 +25,12 @@ Download the file for your computer from the
 
 | Your computer | File |
 | --- | --- |
-| Windows (most PCs) | `azure-speech-wizard-win-x64.exe` |
-| Windows on Arm | `azure-speech-wizard-win-arm64.exe` |
-| Mac with Apple silicon | `azure-speech-wizard-macos-arm64` |
-| Linux (64-bit) | `azure-speech-wizard-linux-x64` |
+| Windows (x64) | `azure-speech-wizard-win-x64.exe` |
+| Windows (Arm64) | `azure-speech-wizard-win-arm64.exe` |
+| Mac with Apple silicon (Arm64) | `azure-speech-wizard-macos-arm64` |
+| Mac with an Intel processor (x64) | `azure-speech-wizard-macos-x64` |
+| Linux (x64) | `azure-speech-wizard-linux-x64` |
+| Linux (Arm64) | `azure-speech-wizard-linux-arm64` |
 
 The downloads aren't signed by a verified publisher, so your computer may warn you.
 
@@ -37,9 +39,11 @@ The downloads aren't signed by a verified publisher, so your computer may warn y
 - **Mac:** in Terminal, go to the folder with the file, then run
   `chmod +x azure-speech-wizard-macos-arm64` followed by
   `./azure-speech-wizard-macos-arm64`. If macOS blocks it, open **System
-  Settings > Privacy & Security** and choose **Open Anyway**.
+  Settings > Privacy & Security** and choose **Open Anyway**. On an Intel Mac,
+  use `macos-x64` in place of `macos-arm64`.
 - **Linux:** in a terminal, run `chmod +x azure-speech-wizard-linux-x64`, then
-  `./azure-speech-wizard-linux-x64`.
+  `./azure-speech-wizard-linux-x64`. On Arm64, use `linux-arm64` in place of
+  `linux-x64`.
 
 ## What the wizard does
 
